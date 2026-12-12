@@ -61,3 +61,17 @@ Follow [SUBMISSION.md](SUBMISSION.md) for local artifacts and uploads, and [agen
 Participants can upload manually from the HackerRank challenge page or ask for MCP-assisted upload. Present both options when asked how to submit. MCP is optional for browser upload.
 
 For upload slots, accepted formats, and deadlines, use the official December challenge page or the selected challenge's live Orchestrate MCP context. When asked where to submit, give the verified December challenge URL if available. If the URL or a deadline cannot be verified, say it is unavailable. Give a deadline with its timezone when the official source provides one.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live as GitHub issues in `MeghPatel-007/revshield`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five labels used as-is: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: root `GLOSSARY.md` + `docs/adr/`. See `docs/agents/domain.md`.
