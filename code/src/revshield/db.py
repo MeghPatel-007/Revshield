@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import sqlite3
+import threading
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
@@ -36,23 +37,36 @@ class Repository:
     def __init__(self, dataset_dir: Path, requests_csv: str = "marketing_requests.csv"):
         self.dir = Path(dataset_dir)
         self.requests_csv = requests_csv
-        self._conns: dict[str, sqlite3.Connection] = {}
+        self._local = threading.local()
+        self._all_conns: list[sqlite3.Connection] = []
+        self._conns_lock = threading.Lock()
         self._requests: dict[str, dict] | None = None
         self._evidence_ids: set[str] | None = None
         self._briefs: dict[str, str] | None = None
 
     def close(self) -> None:
-        for conn in self._conns.values():
-            conn.close()
-        self._conns.clear()
+        with self._conns_lock:
+            for conn in self._all_conns:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+            self._all_conns.clear()
 
     def _con(self, name: str) -> sqlite3.Connection:
-        if name not in self._conns:
+        # One connection per (thread, database): agent tool threads must never share cursors.
+        cache = getattr(self._local, "conns", None)
+        if cache is None:
+            cache = {}
+            self._local.conns = cache
+        if name not in cache:
             path = self.dir / name
             conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, check_same_thread=False)
             conn.row_factory = sqlite3.Row
-            self._conns[name] = conn
-        return self._conns[name]
+            cache[name] = conn
+            with self._conns_lock:
+                self._all_conns.append(conn)
+        return cache[name]
 
     def _rows(self, db_name: str, sql: str, params: tuple = ()) -> list[dict]:
         cur = self._con(db_name).execute(sql, params)
