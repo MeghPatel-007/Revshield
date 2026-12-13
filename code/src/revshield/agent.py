@@ -48,9 +48,9 @@ class TraceRecorder:
         })
 
 
-def build_agent(model_config: ModelConfig) -> Agent:
+def build_agent(model_config: ModelConfig, model_name: str | None = None) -> Agent:
     provider = OpenAIProvider(base_url=model_config.base_url, api_key=model_config.api_key)
-    model = OpenAIChatModel(model_config.agent_model, provider=provider)
+    model = OpenAIChatModel(model_name or model_config.agent_model, provider=provider)
     try:
         agent: Agent = Agent(model, deps_type=CaseTools, system_prompt=SYSTEM_PROMPT,
                              model_settings={"max_tokens": 16384, "timeout": 300})
@@ -171,9 +171,12 @@ def run_case(repo: Repository, request: dict, model_config: ModelConfig, agent: 
     recorder = TraceRecorder()
     tools.recorder = recorder
     cache_dir = Path(__file__).resolve().parent.parent.parent / "runs" / "media-cache"
-    tools.media_inspector = MediaInspector(repo.dir, cache_dir, model_config.vision_model, model_config.base_url, model_config.api_key)
-    if agent is None:
-        agent = build_agent(model_config)
+    tools.media_inspector = MediaInspector(
+        repo.dir, cache_dir, model_config.vision_model, model_config.base_url, model_config.api_key,
+        vision_chain=[model_config.vision_model] + [m for m in model_config.chain if m != model_config.vision_model],
+    )
+    # Fresh agent per case/model: a shared Agent binds asyncio primitives to the first
+    # event loop/thread and fails everywhere else ("bound to a different event loop").
     prompt = (
         f"Plan case {request['case_id']} (campaign {request.get('campaign_id','')}). "
         f"Objective {request['objective']}, budget USD {request['budget_usd']}, cutoff {request['as_of']}. "
@@ -181,25 +184,54 @@ def run_case(repo: Repository, request: dict, model_config: ModelConfig, agent: 
         "Call get_brief, get_scopes_and_limits, and get_performance first. "
         "Then submit exactly one propose_plan per attempt until ACCEPTED (max 3 attempts)."
     )
-    usage: dict = {}
+    usage: dict = {"requests": 0, "input_tokens": 0, "output_tokens": 0, "tool_calls": 0, "total_tokens": 0}
     error: str | None = None
     import time
 
-    for attempt in range(4):
+    def _retriable(message: str) -> bool:
+        markers = ("429", "RateLimit", "Too Many Requests", "503", "500", "502", "504",
+                   "Overloaded", "Timeout", "timed out", "DEGRADED", "UnexpectedModelBehavior")
+        return any(s in message for s in markers)
+
+    model_attempts: list[dict] = []
+    served_model = model_config.chain[0]
+    total_propose_attempts = 0
+    for chain_index, model_name in enumerate(model_config.chain):
         if tools.accepted_plan is not None:
             break
-        try:
-            result = agent.run_sync(prompt, deps=tools)
-            usage = _usage_dict(result)
-            error = None
+        if usage["requests"] >= model_config.per_case_request_cap:
+            error = f"per-case request cap {model_config.per_case_request_cap} reached"
             break
-        except Exception as exc:  # model/tool failure must still yield a valid row after retries
+        served_model = model_name
+        tools.attempts = 0
+        chain_agent = build_agent(model_config, model_name=model_name)
+        try:
+            result = chain_agent.run_sync(prompt, deps=tools)
+        except Exception as exc:
             error = f"{type(exc).__name__}: {str(exc)[:300]}"
-            retriable = any(s in error for s in ("429", "RateLimit", "Too Many Requests", "503", "Overloaded", "Timeout", "timed out"))
-            if attempt < 3 and retriable:
-                time.sleep(15 * (3 ** attempt))
+            total_propose_attempts += tools.attempts
+            model_attempts.append({"model": model_name, "outcome": "error", "error": error,
+                                   "propose_attempts": tools.attempts})
+            if _retriable(error) and chain_index < len(model_config.chain) - 1:
+                time.sleep(10 * (2 ** chain_index))
                 continue
             break
+        attempt_usage = _usage_dict(result)
+        for key in usage:
+            usage[key] += int(attempt_usage.get(key, 0) or 0)
+        total_propose_attempts += tools.attempts
+        output_text = str(getattr(result, "output", "") or "")
+        if tools.accepted_plan is not None:
+            model_attempts.append({"model": model_name, "outcome": "accepted", "error": None,
+                                   "propose_attempts": tools.attempts, "usage": attempt_usage})
+            error = None
+            break
+        outcome_kind = "empty_response" if not output_text.strip() else "no_accepted_plan"
+        model_attempts.append({"model": model_name, "outcome": outcome_kind, "error": None,
+                               "propose_attempts": tools.attempts, "usage": attempt_usage})
+        error = f"{outcome_kind} from {model_name}"
+        # Empty/malformed/finished-without-plan responses step down to the next model.
+        continue
 
     if tools.accepted_plan is not None:
         plan: PlanProposal = tools.accepted_plan
@@ -215,7 +247,7 @@ def run_case(repo: Repository, request: dict, model_config: ModelConfig, agent: 
         )
         outcome = "accepted"
     else:
-        reason = error or f"{tools.attempts} rejected attempts"
+        reason = error or f"{total_propose_attempts} rejected attempts"
         row = _fallback_row(tools, reason)
         outcome = "fallback"
 
@@ -223,9 +255,10 @@ def run_case(repo: Repository, request: dict, model_config: ModelConfig, agent: 
         "case_id": request["case_id"],
         "as_of": request["as_of"],
         "campaign_id": request.get("campaign_id", ""),
-        "model": model_config.agent_model,
+        "model": served_model,
+        "model_attempts": model_attempts,
         "tool_calls": recorder.calls,
-        "attempts": tools.attempts,
+        "attempts": total_propose_attempts,
         "last_violations": tools.last_violations,
         "verifier_outcome": outcome,
         "error": error,

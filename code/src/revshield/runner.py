@@ -90,6 +90,12 @@ async def run_cases_async(
         agent = build_agent(model_config)
     checkpointer = Checkpointer(checkpoint_path)
     semaphore = asyncio.Semaphore(concurrency)
+    try:
+        from aiolimiter import AsyncLimiter
+
+        limiter = AsyncLimiter(30, 60)  # global case-start pacing: 30/min
+    except Exception:
+        limiter = None
     results: dict[str, OutputRow] = {}
 
     async def worker(request: dict) -> None:
@@ -99,6 +105,8 @@ async def run_cases_async(
             results[case_id] = OutputRow.model_validate(done["row"])
             print(f"[skip-done] {case_id}", flush=True)
             return
+        if limiter is not None:
+            await limiter.acquire()
         async with semaphore:
             row, trace = await asyncio.to_thread(run_case, repo, request, model_config, agent)
         checkpointer.append(case_id, row, trace)
