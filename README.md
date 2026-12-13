@@ -3,7 +3,7 @@
 > **Deterministic-verified campaign budget allocation agent**  
 > *For marketing operators who must defend every dollar: a tool-calling agent proposes where to spend, and code proves the plan before it ships.*
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](code/LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 ![Python](https://img.shields.io/badge/Python-3.11%2B-blue.svg)
 ![Pydantic AI](https://img.shields.io/badge/Pydantic%20AI-v2-black.svg)
 
@@ -187,16 +187,16 @@ revshield/
 - :scroll: [**Problem statement**](problem_statement.md) — the original challenge contract.
 - :scroll: [**Glossary**](GLOSSARY.md) — canonical domain terms.
 - :scroll: [**PRD**](docs/PRD.md) and [**Phase 0 audit**](docs/phase0-audit.md) — build plan and verified schema facts.
-- :wrench: [**Contributing**](code/CONTRIBUTING.md) — workflow, commits, scope boundaries.
-- :lock: [**Security policy**](code/SECURITY.md) — reporting and secrets handling.
-- :handshake: [**Code of conduct**](code/CODE_OF_CONDUCT.md) — project behavior rules.
+- :wrench: [**Contributing**](CONTRIBUTING.md) — workflow, commits, scope boundaries.
+- :lock: [**Security policy**](SECURITY.md) — reporting and secrets handling.
+- :handshake: [**Code of conduct**](CODE_OF_CONDUCT.md) — project behavior rules.
 
 ---
 
 ## Security & Disclosure
 
 - **Credential safety:** `NVIDIA_API_KEY` is the only secret. It stays in environment variables or a local `.env` (gitignored). `.env.example` holds dummies only. Never commit `.env`, checkpoints containing secrets, or archives built from a dirty tree.
-- **Vulnerability reporting:** see [`code/SECURITY.md`](code/SECURITY.md).
+- **Vulnerability reporting:** see [`code/SECURITY.md`](SECURITY.md).
 - **Accepted limits:** free-tier provider degradation (HTTP 429/5xx, degraded functions) is handled by step-down and checkpointing, not treated as a security boundary.
 
 ---
@@ -214,13 +214,13 @@ revshield/
 
 ## Contributing
 
-Read [`code/CONTRIBUTING.md`](code/CONTRIBUTING.md) and [`code/CODE_OF_CONDUCT.md`](code/CODE_OF_CONDUCT.md) before opening a pull request.
+Read [`code/CONTRIBUTING.md`](CONTRIBUTING.md) and [`code/CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) before opening a pull request.
 
 ---
 
 ## License
 
-This project is licensed under the [MIT License](code/LICENSE).
+This project is licensed under the [MIT License](LICENSE).
 
 ---
 
