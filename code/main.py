@@ -25,6 +25,7 @@ def main() -> int:
     parser.add_argument("--output", default="", help="output CSV path (default: repo root output.csv)")
     parser.add_argument("--checkpoint", default="", help="checkpoint JSONL path")
     parser.add_argument("--concurrency", type=int, default=1, help="parallel cases (default 1)")
+    parser.add_argument("--stop-at", default="", help="ISO UTC hard stop for new case starts, e.g. 2026-12-13T11:30:00Z")
     args = parser.parse_args()
 
     dataset_dir = Path(args.dataset) if args.dataset else resolve_dataset_dir()
@@ -47,10 +48,16 @@ def main() -> int:
     print(f"dataset={dataset_dir} requests={args.requests} cases={len(requests)} model={model_config.agent_model} concurrency={args.concurrency}", flush=True)
     if args.concurrency > 1:
         import asyncio
+        from datetime import datetime, timezone
 
         from revshield.runner import run_cases_async
 
-        asyncio.run(run_cases_async(repo, requests, model_config, output_csv, checkpoint, concurrency=args.concurrency))
+        stop_at = None
+        if args.stop_at:
+            stop_at = datetime.fromisoformat(args.stop_at.replace("Z", "+00:00"))
+            if stop_at.tzinfo is None:
+                stop_at = stop_at.replace(tzinfo=timezone.utc)
+        asyncio.run(run_cases_async(repo, requests, model_config, output_csv, checkpoint, concurrency=args.concurrency, stop_at=stop_at))
     else:
         run_cases(repo, requests, model_config, output_csv, checkpoint)
     print(f"wrote {output_csv} checkpoint={checkpoint}", flush=True)

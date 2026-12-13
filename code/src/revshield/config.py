@@ -14,10 +14,10 @@ DEGRADED_MODELS = {"minimaxai/minimax-m3.1-flash", "mistralai/mistral-large-4-1t
 DEFAULT_CHAIN = [
     "nvidia/nemotron-3.5-lightning-30b-a3b",
     "nvidia/nemotron-3-ultra-550b-a55b",
-    "moonshotai/kimi-k3.1-pro",
     "z-ai/glm-5.3-flash",
-    "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "moonshotai/kimi-k3.1-pro",
 ]
+VISION_PRIMARY = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 
 
 def resolve_dataset_dir() -> Path:
@@ -62,7 +62,7 @@ class ModelConfig:
         chain = model_chain()
         vision = os.environ.get("VISION_MODEL", "")
         if not vision or vision in DEGRADED_MODELS:
-            vision = "nvidia/nemotron-3.5-super-vl-120b-a12b" if "nvidia/nemotron-3.5-super-vl-120b-a12b" in chain else chain[0]
+            vision = VISION_PRIMARY
         return cls(
             agent_model=chain[0],
             vision_model=vision,

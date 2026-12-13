@@ -81,32 +81,40 @@ async def run_cases_async(
     checkpoint_path: Path,
     agent=None,
     concurrency: int = 3,
+    stop_at=None,
 ) -> list[OutputRow]:
     import asyncio
+    from datetime import datetime, timezone
 
-    from .agent import build_agent
-
-    if agent is None:
-        agent = build_agent(model_config)
     checkpointer = Checkpointer(checkpoint_path)
     semaphore = asyncio.Semaphore(concurrency)
     try:
         from aiolimiter import AsyncLimiter
 
-        limiter = AsyncLimiter(30, 60)  # global case-start pacing: 30/min
+        limiter = AsyncLimiter(37, 60)  # global case-start pacing: 37/min (cap ~40 RPM)
     except Exception:
         limiter = None
     results: dict[str, OutputRow] = {}
+    stopped = False
 
     async def worker(request: dict) -> None:
+        nonlocal stopped
         case_id = request["case_id"]
         done = checkpointer.completed.get(case_id)
         if done is not None:
             results[case_id] = OutputRow.model_validate(done["row"])
             print(f"[skip-done] {case_id}", flush=True)
             return
+        if stop_at is not None and datetime.now(timezone.utc) >= stop_at:
+            stopped = True
+            print(f"[hard-stop-skip] {case_id}", flush=True)
+            return
         if limiter is not None:
             await limiter.acquire()
+        if stop_at is not None and datetime.now(timezone.utc) >= stop_at:
+            stopped = True
+            print(f"[hard-stop-skip] {case_id}", flush=True)
+            return
         async with semaphore:
             row, trace = await asyncio.to_thread(run_case, repo, request, model_config, agent)
         checkpointer.append(case_id, row, trace)
@@ -115,6 +123,30 @@ async def run_cases_async(
               f"calls={len(trace['tool_calls'])} usage={trace.get('usage')}", flush=True)
 
     await asyncio.gather(*(worker(r) for r in requests))
+
+    if stopped:
+        # Deterministic all-unallocated fill for never-started cases: valid rows, no model calls.
+        from .agent import _fallback_row
+        from .tools import CaseTools
+
+        for request in requests:
+            case_id = request["case_id"]
+            if case_id in results:
+                continue
+            tools = CaseTools(repo, request)
+            row = _fallback_row(tools, "hard stop 11:30 UTC reached before case start")
+            trace = {
+                "case_id": case_id, "as_of": request["as_of"], "campaign_id": request.get("campaign_id", ""),
+                "model": "none", "model_attempts": [], "tool_calls": [], "attempts": 0,
+                "last_violations": [], "verifier_outcome": "deadline_fallback",
+                "error": "hard stop 11:30 UTC reached before case start",
+                "usage": {"requests": 0, "input_tokens": 0, "output_tokens": 0, "tool_calls": 0, "total_tokens": 0},
+                "vision_calls": [], "scopes_touched": sorted({s["scope_id"] for s in tools.evidence.scopes}),
+            }
+            checkpointer.append(case_id, row, trace)
+            results[case_id] = row
+            print(f"[deadline-fallback] {case_id}", flush=True)
+
     rows = [results[r["case_id"]] for r in requests]
     output_csv = Path(output_csv)
     output_csv.parent.mkdir(parents=True, exist_ok=True)
