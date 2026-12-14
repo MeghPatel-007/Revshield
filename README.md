@@ -1,4 +1,4 @@
-# revshield
+# Revshield
 
 > **Deterministic-verified campaign budget allocation agent**  
 > *For marketing operators who must defend every dollar: a tool-calling agent proposes where to spend, and code proves the plan before it ships.*
